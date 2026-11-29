@@ -89,6 +89,22 @@ from source.api.listado.read_adapter import AdaptadorLecturaListado
 from source.api.listado.repository import RepositorioListado
 from source.api.listado.routes import router as listado_router
 
+# Perfil (TASK-009)
+from source.api.perfil.config import (
+    cargar_configuracion as cargar_configuracion_perfil,
+    ErrorConfiguracion as ErrorConfiguracionPerfil,
+)
+from source.api.perfil.connection import (
+    abrir_conexion as abrir_conexion_perfil,
+    ErrorAlmacenamiento as ErrorAlmacenamientoPerfil,
+)
+from source.api.perfil.migrations import (
+    migrar as migrar_perfil,
+    ErrorMigracion as ErrorMigracionPerfil,
+)
+from source.api.perfil.repository import RepositorioPerfil
+from source.api.perfil.routes import router as perfil_router
+
 logger = logging.getLogger(__name__)
 
 
@@ -472,6 +488,66 @@ async def lifespan(app: FastAPI):
         app_state["adaptador_listado"] = None
         app_state["repositorio_listado"] = None
 
+    # Parte 6: Perfil (TASK-009) — independiente del resto. No abre recursos de
+    # vida larga ni arranca tareas: cada operación abre y cierra su conexión
+    # (DEC-009), así que no interviene en el apagado. Si la configuración, la
+    # apertura o la migración fallan, el perfil queda no disponible y la app
+    # sigue arrancando con el resto de features (DEC-008, ALT-011).
+    try:
+        # 9.1 Cargar configuración del perfil
+        config_perfil = cargar_configuracion_perfil()
+        logger.info(
+            "Configuración del perfil cargada: ruta_bd=%s, busy_timeout=%dms",
+            config_perfil.ruta_bd,
+            config_perfil.busy_timeout_ms,
+        )
+
+        # 9.2 Abrir la conexión al SQLite propio, migrarlo y cerrarla
+        conexion_perfil = abrir_conexion_perfil(
+            config_perfil.ruta_bd, config_perfil.busy_timeout_ms
+        )
+        try:
+            version_perfil = migrar_perfil(conexion_perfil)
+        finally:
+            conexion_perfil.close()
+        logger.info(
+            "Migraciones del perfil aplicadas: versión %d", version_perfil
+        )
+
+        # 9.3 Repositorio y estado compartido del perfil
+        repositorio_perfil = RepositorioPerfil(
+            config_perfil.ruta_bd, config_perfil.busy_timeout_ms
+        )
+
+        app_state["config_perfil"] = config_perfil
+        app_state["repositorio_perfil"] = repositorio_perfil
+        app_state["perfil_disponible"] = True
+
+        logger.info("Perfil inicializado correctamente")
+
+    except (
+        ErrorConfiguracionPerfil,
+        ErrorAlmacenamientoPerfil,
+        ErrorMigracionPerfil,
+    ) as exc:
+        logger.error(
+            "Error en la configuración, la apertura o la migración del perfil: "
+            "%s. La app continúa sin el perfil (DEC-008).",
+            exc,
+        )
+        app_state["config_perfil"] = None
+        app_state["repositorio_perfil"] = None
+        app_state["perfil_disponible"] = False
+    except Exception as exc:
+        logger.error(
+            "Error inesperado al inicializar el perfil: %s. "
+            "La app continúa sin el perfil.",
+            exc,
+        )
+        app_state["config_perfil"] = None
+        app_state["repositorio_perfil"] = None
+        app_state["perfil_disponible"] = False
+
     yield
     
     # === SHUTDOWN ===
@@ -564,6 +640,10 @@ app.include_router(integridad_router)
 
 # Registrar rutas del listado (TASK-010)
 app.include_router(listado_router)
+
+# Registrar rutas del perfil (TASK-009): el router se registra siempre, también
+# cuando el perfil no está disponible; sus endpoints responden 503 (DEC-008).
+app.include_router(perfil_router)
 
 
 @app.get("/health")

@@ -1,0 +1,42 @@
+# Contrato de configuración: perfil de búsqueda único y versionado.
+#
+# El contrato formal de este fichero se redacta en TASK-016.
+#
+# Formato:
+# - La raíz debe ser un mapa YAML. Un YAML malformado, vacío o cuya raíz no
+#   sea un mapa se rechaza con un error controlado.
+# - Si el fichero no existe, la carga devuelve los valores por defecto.
+# - Los submapas `perfil` y `validacion` son opcionales: un submapa ausente
+#   equivale a un submapa vacío y sus campos toman los valores por defecto.
+# - Un submapa presente que no sea un mapa se rechaza con un error controlado
+#   que identifica el submapa.
+# - Un campo con un tipo incorrecto se rechaza con un error controlado que
+#   identifica el campo. Los campos enteros no admiten booleanos.
+#
+# Campos:
+#   perfil.ruta_bd: fichero SQLite propio del perfil, distinto del de
+#     api-persistencia (DEC-001). Relativa a la raíz del proyecto.
+#     Por defecto: "data/job_emcan_perfil.db".
+#   perfil.busy_timeout_ms: espera de escritura de cada conexión, en ms.
+#     Entero >= 0 (DEC-009). Por defecto: 5000.
+#   validacion.longitud_maxima_elemento: longitud máxima de cada entrada de
+#     lista. Entero > 0 (REQ-019). Por defecto: 200.
+#   validacion.maximo_elementos_por_lista: número máximo de elementos por
+#     lista. Entero > 0 (REQ-019). Por defecto: 100.
+#   validacion.longitud_maxima_criterios: longitud máxima del texto libre
+#     `criterios`. Entero > 0 (REQ-019). Por defecto: 5000.
+#   validacion.tamano_maximo_payload_bytes: tamaño máximo del payload HTTP en
+#     bytes. Entero > 0 (REQ-027, NFR-005). Por defecto: 1048576 (1 MB).
+#
+# Esta configuración no contiene rutas de servidor de base de datos ni
+# credenciales: el perfil usa un fichero SQLite local propio.
+
+perfil:
+  ruta_bd: "data/job_emcan_perfil.db"
+  busy_timeout_ms: 5000
+
+validacion:
+  longitud_maxima_elemento: 200
+  maximo_elementos_por_lista: 100
+  longitud_maxima_criterios: 5000
+  tamano_maximo_payload_bytes: 1048576
