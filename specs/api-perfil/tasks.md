@@ -27,7 +27,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
 
 ## Tareas
 
-### [ ] TASK-001 Estructura del paquete del perfil y dependencias
+### [x] TASK-001 Estructura del paquete del perfil y dependencias
 
 - **Cubre:** REQ-001, REQ-004, REQ-005, REQ-007, SUP-A, SUP-D, DEC-001, DEC-002
 - **Componente:** api-perfil | source/api/perfil
@@ -44,7 +44,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Instalar el proyecto en un entorno virtual limpio y ejecutar la suite de pruebas: termina sin fallos por dependencias ausentes.
 
-### [ ] TASK-002 Fichero de configuración del perfil
+### [x] TASK-002 Fichero de configuración del perfil
 
 - **Cubre:** REQ-019, REQ-027, NFR-001, NFR-005, SUP-A, DEC-001
 - **Componente:** config-perfil | config/perfil.yaml
@@ -62,7 +62,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Abrir `config/perfil.yaml` y comprobar que contiene los seis campos con sus valores por defecto.
   2. Cambiar el límite de longitud de elemento a `150`, recargar la configuración y comprobar que el nuevo valor es el que se aplica.
 
-### [ ] TASK-003 Conexión SQLite por operación del perfil
+### [x] TASK-003 Conexión SQLite por operación del perfil
 
 - **Cubre:** REQ-024, REQ-025, NFR-002, NFR-003, SUP-A, DEC-001, DEC-009, ALT-012
 - **Componente:** db-connection-perfil | source/api/perfil/connection.py
@@ -82,7 +82,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Arrancar con la configuración por defecto y comprobar que aparece `data/job_emcan_perfil.db` con WAL activo y que `data/job_emcan.db` conserva su marca de modificación.
 
-### [ ] TASK-004 Migrador propio del perfil y modo degradado
+### [x] TASK-004 Migrador propio del perfil y modo degradado
 
 - **Cubre:** REQ-020, REQ-024, REQ-025, NFR-007, SUP-A, DEC-001, DEC-008, ALT-011
 - **Componente:** schema-migrator-perfil | source/api/perfil/migrations.py
@@ -105,7 +105,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Migrar un fichero desde cero y revisar el esquema resultante con una herramienta de inspección de SQLite: tablas, columnas, `AUTOINCREMENT`, `CHECK` y clave foránea.
   2. Arrancar dos veces seguidas y comprobar que la segunda vez no se reejecuta ninguna migración.
 
-### [ ] TASK-005 Modelos y DTOs del perfil
+### [x] TASK-005 Modelos y DTOs del perfil
 
 - **Cubre:** REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-021, SUP-D, DEC-002
 - **Componente:** perfil-models | source/api/perfil/models.py
@@ -123,7 +123,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Construir un contenido con tildes y eñes, serializarlo e inspeccionar el texto resultante: los caracteres aparecen sin escapes.
 
-### [ ] TASK-006 Normalizador de listas del perfil
+### [x] TASK-006 Normalizador de listas del perfil
 
 - **Cubre:** REQ-004, REQ-006, REQ-007, REQ-015, REQ-018, NFR-004, SUP-H, DEC-007
 - **Componente:** perfil-normalizer | source/api/perfil/normalizer.py
@@ -144,7 +144,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Normalizar `["Técnico", "tecnico", "TÉCNICO", "  ", "Pymes", "pymes"]` y comprobar que quedan dos entradas con la forma escrita original de cada grupo.
 
-### [ ] TASK-007 Validador del perfil
+### [x] TASK-007 Validador del perfil
 
 - **Cubre:** REQ-013, REQ-015, REQ-017, REQ-018, REQ-019, REQ-027, NFR-005, SUP-F, SUP-H, DEC-006, DEC-011, ALT-003, ALT-004, ALT-005
 - **Componente:** perfil-validator | source/api/perfil/validator.py
@@ -169,7 +169,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Validar un borrador con `criterios` demasiado largo y comprobar que el error identifica el campo `criterios` y su límite.
   2. Validar un borrador idéntico al de la versión activa y comprobar que se informa de "sin cambios".
 
-### [ ] TASK-008 Repositorio de versiones y puntero de activa
+### [x] TASK-008 Repositorio de versiones y puntero de activa
 
 - **Cubre:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-014, REQ-016, REQ-020, REQ-021, REQ-022, REQ-024, REQ-025, REQ-026, NFR-002, NFR-006, SUP-A, SUP-B, SUP-C, SUP-G, DEC-002, DEC-003, DEC-004, DEC-009, DEC-010, ALT-006, ALT-009, ALT-010
 - **Componente:** perfil-repository | source/api/perfil/repository.py
@@ -203,7 +203,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Guardar un perfil nuevo con `version_base: 0` y comprobar que se crea la versión `1` y queda activa; después consultar el historial y ver una sola entrada con la activa marcada.
   2. Intentar un guardado con `version_base: 0` cuando ya existe la versión `1` y comprobar que se rechaza por conflicto y que el historial sigue con una sola versión.
 
-### [ ] TASK-009 Arranque y apagado del perfil en la aplicación
+### [x] TASK-009 Arranque y apagado del perfil en la aplicación
 
 - **Cubre:** REQ-020, REQ-024, REQ-025, NFR-003, NFR-007, SUP-A, DEC-001, DEC-008, ALT-011
 - **Componente:** api-service | source/api
@@ -225,7 +225,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Arrancar la aplicación y comprobar que aparece `data/job_emcan_perfil.db` migrado y que `GET /perfil/activo` responde.
   2. Sustituir el fichero por uno corrupto, arrancar y comprobar que la aplicación arranca, que `GET /perfil/activo` responde 503 y que el resto de endpoints siguen respondiendo.
 
-### [ ] TASK-010 Endpoints de consulta del perfil
+### [x] TASK-010 Endpoints de consulta del perfil
 
 - **Cubre:** REQ-008, REQ-009, REQ-010, REQ-020, REQ-021, REQ-022, NFR-001, SUP-B, DEC-005, ALT-001, ALT-002
 - **Componente:** perfil-api | source/api/perfil/routes.py
@@ -249,7 +249,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Sin perfil guardado, consultar `GET /perfil/activo` y `GET /perfil/versiones` y comprobar que ambos devuelven 200 con la ausencia de perfil explícita.
   2. Tras guardar un perfil, consultar `GET /perfil/versiones/1` y comprobar que devuelve el contenido completo.
 
-### [ ] TASK-011 Endpoint de guardado de una nueva versión
+### [x] TASK-011 Endpoint de guardado de una nueva versión
 
 - **Cubre:** REQ-011, REQ-014, REQ-015, REQ-016, REQ-017, REQ-018, REQ-019, REQ-021, REQ-025, REQ-027, NFR-002, NFR-005, SUP-F, SUP-G, DEC-004, DEC-006, ALT-003, ALT-004, ALT-005, ALT-006, ALT-007, ALT-009, ALT-010
 - **Componente:** perfil-api | source/api/perfil/routes.py
@@ -276,7 +276,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Guardar un perfil nuevo con `version_base: 0` y comprobar que la respuesta es 201 con la versión `1`.
   2. Repetir el guardado con el mismo contenido y comprobar que la respuesta es 409 y que el historial sigue con una sola versión.
 
-### [ ] TASK-012 Endpoint de rollback a una versión anterior
+### [x] TASK-012 Endpoint de rollback a una versión anterior
 
 - **Cubre:** REQ-002, REQ-003, REQ-012, REQ-014, REQ-016, REQ-021, REQ-025, REQ-026, NFR-002, SUP-C, SUP-G, DEC-004, DEC-006, ALT-008, ALT-009, ALT-010
 - **Componente:** perfil-api | source/api/perfil/routes.py
@@ -299,7 +299,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Con tres versiones y la `3` activa, ejecutar un rollback a la `1` y comprobar que la respuesta es 201 con la versión `4` y el contenido de la `1`.
   2. Ejecutar de nuevo un rollback a la `4` (la activa) y comprobar que la respuesta es 409 y que el historial sigue con cuatro versiones.
 
-### [ ] TASK-013 Endpoint de validación previa de un borrador
+### [x] TASK-013 Endpoint de validación previa de un borrador
 
 - **Cubre:** REQ-013, REQ-017, REQ-018, REQ-019, REQ-027, NFR-005, SUP-F, SUP-H, DEC-007, DEC-011, ALT-003, ALT-004
 - **Componente:** perfil-api | source/api/perfil/routes.py
@@ -321,7 +321,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Validar un borrador válido y comprobar que la respuesta es 200 con `valido: true`.
   2. Validar un borrador con `criterios` demasiado largo y comprobar que la respuesta es 200 con `valido: false` y el error por campo.
 
-### [ ] TASK-014 Verificación de integración del perfil
+### [x] TASK-014 Verificación de integración del perfil
 
 - **Cubre:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-017, REQ-018, REQ-019, REQ-020, REQ-021, REQ-022, REQ-023, REQ-024, REQ-025, REQ-026, REQ-027, NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, SUP-A, SUP-B, SUP-C, SUP-D, SUP-E, SUP-F, SUP-G, SUP-H, DEC-001, DEC-002, DEC-003, DEC-004, DEC-005, DEC-006, DEC-007, DEC-008, DEC-009, DEC-010, DEC-011, ALT-001, ALT-002, ALT-003, ALT-004, ALT-005, ALT-006, ALT-007, ALT-008, ALT-009, ALT-010, ALT-011, ALT-012
 - **Componente:** api-service | source/api
@@ -351,7 +351,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Ejecutar la prueba de integración y revisar el informe: todos los escenarios salen con el resultado esperado.
   2. Revisar el directorio `data/` tras la prueba: aparece el fichero SQLite propio del perfil y el de persistencia conserva su contenido.
 
-### [ ] TASK-015 Contrato: openapi - endpoints del perfil
+### [X] TASK-015 Contrato: openapi - endpoints del perfil
 
 - **Cubre:** REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-015, REQ-016, REQ-017, REQ-019, REQ-020, REQ-021, REQ-026, REQ-027, NFR-005, SUP-B, SUP-G, DEC-004, DEC-005, DEC-006, DEC-011
 - **Componente:** perfil-api | source/api/perfil/routes.py
@@ -374,7 +374,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Revisar el contrato y comprobar que aparecen las seis interfaces de la fila de contratos afectados.
   2. Comparar el contrato con las respuestas JSON reales obtenidas en TASK-014 y confirmar que no hay campos divergentes.
 
-### [ ] TASK-016 Contrato: configuración - fichero de configuración del perfil
+### [X] TASK-016 Contrato: configuración - fichero de configuración del perfil
 
 - **Cubre:** REQ-019, REQ-027, NFR-001, NFR-005, SUP-A, DEC-001
 - **Componente:** config-perfil | config/perfil.yaml
@@ -393,7 +393,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Revisar que la fila de contrato (configuración del perfil) queda descrita con el mismo formato que usa el fichero real.
   2. Modificar el fichero siguiendo solo el formato documentado y comprobar que la aplicación arranca con la nueva configuración.
 
-### [ ] TASK-017 Verificación transversal de aislamiento, codificación, integridad y rendimiento
+### [X] TASK-017 Verificación transversal de aislamiento, codificación, integridad y rendimiento
 
 - **Cubre:** REQ-002, REQ-003, REQ-014, REQ-022, REQ-023, REQ-024, NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, SUP-A, SUP-B, SUP-H, DEC-001, DEC-002, DEC-003, DEC-007, DEC-009, DEC-010, ALT-010, ALT-012
 - **Componente:** api-service | source/api
@@ -424,7 +424,7 @@ Los componentes del perfil son detalle de implementación interno del módulo `A
   1. Ejecutar la prueba de rendimiento con 100 versiones y revisar el tiempo medido en el informe: queda por debajo de 500 ms.
   2. Revisar el directorio `data/` antes y después: el fichero de ofertas conserva su marca de modificación y solo el fichero propio del perfil ha cambiado.
 
-### [ ] TASK-018 Actualización del mapa de arquitectura
+### [X] TASK-018 Actualización del mapa de arquitectura
 
 - **Cubre:** DEC-001, DEC-002, DEC-003, DEC-004, DEC-005, DEC-006, DEC-007, DEC-008, DEC-009, DEC-010, DEC-011
 - **Componente:** api-service | source/api
