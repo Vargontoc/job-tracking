@@ -31,7 +31,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 
 ## Tareas
 
-### [ ] TASK-001 Estructura del paquete del encaje y dependencias
+### [x] TASK-001 Estructura del paquete del encaje y dependencias
 
 - **Cubre:** REQ-001, REQ-004, SUP-013, DEC-001, DEC-013
 - **Componente:** api-encaje | source/api/encaje
@@ -51,7 +51,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Instalar el proyecto en un entorno virtual limpio y ejecutar la suite de pruebas: termina sin fallos por dependencias ausentes.
   2. Abrir `pyproject.toml` y comprobar que la lista de dependencias no ha crecido respecto a la vigente.
 
-### [ ] TASK-002 Fichero de configuración del encaje y cargador tipado
+### [x] TASK-002 Fichero de configuración del encaje y cargador tipado
 
 - **Cubre:** REQ-004, REQ-007, REQ-012, NFR-002, NFR-003, SUP-009, SUP-014, DEC-005, DEC-006
 - **Componente:** config-encaje | config/encaje.yaml
@@ -71,7 +71,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Abrir `config/encaje.yaml` y comprobar que contiene los quince campos con sus valores por defecto y que no hay ningún umbral de encaje.
   2. Cambiar `ollama.concurrencia` a `2` y `embeddings.lote` a `4`, recargar la configuración y comprobar que los nuevos valores son los que se aplican.
 
-### [ ] TASK-003 Conexiones por operación del encaje
+### [x] TASK-003 Conexiones por operación del encaje
 
 - **Cubre:** REQ-002, NFR-003, SUP-001, SUP-002, DEC-001, DEC-002, DEC-009, ALT-011, ALT-013, ALT-014
 - **Componente:** db-connection-encaje | source/api/encaje/connection.py
@@ -95,7 +95,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Arrancar con la configuración por defecto y comprobar que aparece `data/job_emcan_encaje.db` con WAL activo.
   2. Abrir `data/job_emcan.db` en modo solo lectura desde una herramienta externa y comprobar que no se ha creado ningún fichero nuevo en `data/` aparte de la caché propia.
 
-### [ ] TASK-004 Migrador propio de la caché y modo degradado
+### [x] TASK-004 Migrador propio de la caché y modo degradado
 
 - **Cubre:** REQ-012, NFR-004, SUP-001, DEC-001, DEC-008, ALT-012
 - **Componente:** schema-migrator-encaje | source/api/encaje/migrations.py
@@ -118,7 +118,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Migrar un fichero desde cero y revisar el esquema resultante con una herramienta de inspección de SQLite: tablas, columnas, índices, `CHECK` y clave foránea.
   2. Arrancar dos veces seguidas y comprobar que la segunda vez no se reejecuta ninguna migración.
 
-### [ ] TASK-005 Modelos y DTOs del encaje
+### [x] TASK-005 Modelos y DTOs del encaje
 
 - **Cubre:** REQ-005, REQ-006, REQ-009, REQ-013, REQ-014, NFR-006, SUP-010, DEC-003, DEC-010, DEC-011, DEC-012
 - **Componente:** encaje-models | source/api/encaje/models.py
@@ -138,7 +138,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Construir un `Encaje` sin motivo y comprobar que el modelo obliga a aportar uno o que el valor por defecto es un texto informativo, nunca `null`.
 
-### [ ] TASK-006 Repositorio de la caché de encajes
+### [x] TASK-006 Repositorio de la caché de encajes
 
 - **Cubre:** REQ-005, REQ-008, REQ-013, REQ-014, NFR-001, NFR-006, SUP-010, DEC-001, DEC-003, DEC-010, DEC-012, DEC-015, ALT-002, ALT-003, ALT-004, ALT-017, ALT-018
 - **Componente:** encaje-cache-repository | source/api/encaje/repository.py
@@ -173,7 +173,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Puntuar una oferta contra el perfil 2 y luego contra el perfil 3 y comprobar que las dos entradas coexisten en la caché y que cada consulta devuelve su propia puntuación y su propio motivo.
   2. Cambiar el texto de la oferta y volver a consultar: la entrada anterior desaparece y se recalcula.
 
-### [ ] TASK-007 Adaptador de lectura de ofertas en modo solo lectura
+### [x] TASK-007 Adaptador de lectura de ofertas en modo solo lectura
 
 - **Cubre:** REQ-003, REQ-007, REQ-009, REQ-014, NFR-003, SUP-002, SUP-004, SUP-005, DEC-009, ALT-007, ALT-011
 - **Componente:** ofertas-read-adapter | source/api/encaje/read_adapter.py
@@ -198,7 +198,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Consultar el escaneo de vigentes y de cerradas recientes sobre un fichero SQLite de prueba y comprobar que los conjuntos son los esperados y que el fichero no ha cambiado.
 
-### [ ] TASK-008 Adaptador de escritura acotada del embedding
+### [x] TASK-008 Adaptador de escritura acotada del embedding
 
 - **Cubre:** REQ-001, REQ-002, NFR-003, SUP-002, SUP-C-002, DEC-002, DEC-016, ALT-014
 - **Componente:** embedding-write-adapter | source/api/encaje/write_adapter.py
@@ -221,7 +221,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Guardar en una oferta de prueba un texto de contacto reconocible, generar su embedding y comprobar que el texto de contacto sigue exactamente igual y que solo cambian las cinco columnas del embedding.
 
-### [ ] TASK-009 Cliente de Ollama
+### [x] TASK-009 Cliente de Ollama
 
 - **Cubre:** REQ-004, REQ-009, REQ-012, NFR-002, NFR-003, NFR-004, SUP-009, SUP-C-003, DEC-005, DEC-006, ALT-005, ALT-014
 - **Componente:** ollama-client | source/api/encaje/ollama_client.py
@@ -246,7 +246,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Con Ollama arrancado en local, consultar el digest del modelo de embeddings y comprobar que coincide con el que expone `ollama list`.
   2. Parar Ollama y lanzar una puntuación: el error devuelto es controlado y el log no contiene ni el texto de la oferta ni el motivo.
 
-### [ ] TASK-010 Constructor del prompt versionado (versión 1)
+### [x] TASK-010 Constructor del prompt versionado (versión 1)
 
 - **Cubre:** REQ-004, REQ-006, REQ-015, NFR-005, NFR-007, SUP-008, DEC-006, DEC-007, ALT-007, ALT-016
 - **Componente:** prompt-builder | source/api/encaje/prompt_builder.py
@@ -270,7 +270,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Generar el prompt de una oferta con texto largo y revisar que el texto va truncado, delimitado y acompañado de la advertencia contra la inyección.
 
-### [ ] TASK-011 Servicio de generación de embeddings
+### [x] TASK-011 Servicio de generación de embeddings
 
 - **Cubre:** REQ-001, REQ-002, REQ-003, NFR-002, SUP-003, SUP-004, DEC-002, DEC-016, ALT-007
 - **Componente:** embedding-service | source/api/encaje/embedding_service.py
@@ -294,7 +294,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Generar el embedding de una oferta de prueba y comprobar en `data/job_emcan.db` que solo cambian las cinco columnas del embedding y que `embedding_dim` vale 768.
 
-### [ ] TASK-012 Servicio de puntuación del encaje
+### [x] TASK-012 Servicio de puntuación del encaje
 
 - **Cubre:** REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, REQ-015, NFR-005, NFR-006, NFR-007, SUP-007, SUP-008, DEC-006, DEC-007, ALT-002, ALT-006, ALT-018
 - **Componente:** scoring-service | source/api/encaje/scoring_service.py
@@ -321,7 +321,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Forzar una respuesta del modelo con `puntuacion: 11` y comprobar que se produce un reintento y, si persiste, un error controlado.
   2. Forzar una respuesta con un motivo de tres líneas y comprobar que el motivo devuelto tiene como máximo dos líneas.
 
-### [ ] TASK-013 Cliente del perfil activo
+### [x] TASK-013 Cliente del perfil activo
 
 - **Cubre:** REQ-004, REQ-007, REQ-011, SUP-C-001, DEC-011
 - **Componente:** perfil-client | source/api/encaje/perfil_client.py
@@ -339,7 +339,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Con la aplicación arrancada y un perfil guardado, consultar el cliente contra `http://localhost:8000` y comprobar que devuelve la misma versión activa que muestra `GET /perfil/activo`.
 
-### [ ] TASK-014 Tarea de fondo de generación de embeddings
+### [x] TASK-014 Tarea de fondo de generación de embeddings
 
 - **Cubre:** REQ-001, REQ-003, REQ-013, NFR-002, NFR-003, SUP-003, SUP-004, DEC-004, DEC-005, DEC-016, ALT-007, ALT-010
 - **Componente:** tarea-embeddings | source/api/encaje/embeddings_task.py
@@ -362,7 +362,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Arrancar la aplicación con 10 ofertas de prueba sin embedding y comprobar que tras un ciclo sus embeddings están escritos y que la tarea aparece registrada y consultable.
 
-### [ ] TASK-015 Tarea de fondo de recálculo de encajes
+### [x] TASK-015 Tarea de fondo de recálculo de encajes
 
 - **Cubre:** REQ-007, REQ-008, REQ-010, REQ-012, REQ-013, NFR-002, NFR-003, NFR-006, SUP-005, SUP-006, DEC-004, DEC-005, DEC-015, ALT-008, ALT-009, ALT-010, ALT-018
 - **Componente:** tarea-recalc-encajes | source/api/encaje/recalc_task.py
@@ -391,7 +391,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Guardar un perfil nuevo, esperar al ciclo de sondeo y comprobar que se genera un recálculo con su identificador y que el encaje de una oferta queda calculado contra la nueva versión.
 
-### [ ] TASK-016 Registro de tareas, progreso y reconciliación de tareas huérfanas
+### [x] TASK-016 Registro de tareas, progreso y reconciliación de tareas huérfanas
 
 - **Cubre:** REQ-013, REQ-010, REQ-003, NFR-003, SUP-012, DEC-010, DEC-014, ALT-010
 - **Componente:** encaje-cache-repository | source/api/encaje/repository.py
@@ -413,7 +413,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
 - **Prueba manual:**
   1. Interrumpir la aplicación con una tarea en curso, arrancarla de nuevo y consultar el identificador de la tarea: devuelve estado `interrumpida` con su `finalizada_en`.
 
-### [ ] TASK-017 Arranque y apagado del encaje en la aplicación
+### [x] TASK-017 Arranque y apagado del encaje en la aplicación
 
 - **Cubre:** REQ-003, REQ-007, REQ-012, REQ-013, NFR-003, NFR-004, SUP-001, SUP-012, DEC-008, DEC-014, ALT-010, ALT-011, ALT-012
 - **Componente:** api-service | source/api
@@ -439,7 +439,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Arrancar la aplicación y comprobar que aparece `data/job_emcan_encaje.db` migrado y que las dos tareas del encaje quedan activas.
   2. Sustituir la caché por un fichero corrupto, arrancar y comprobar que la aplicación arranca, que los endpoints `/encaje` responden 503 y que `GET /health` sigue respondiendo `healthy`.
 
-### [ ] TASK-018 Endpoints de encaje
+### [x] TASK-018 Endpoints de encaje
 
 - **Cubre:** REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, NFR-001, NFR-004, NFR-006, SUP-011, DEC-003, DEC-011, DEC-012, DEC-013, ALT-001, ALT-003, ALT-004, ALT-008, ALT-015, ALT-017, ALT-018
 - **Componente:** encaje-api | source/api/encaje/routes.py
@@ -487,7 +487,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Consultar `GET /encaje/pendientes`, `POST /encaje/recalcular`, `GET /encaje/tareas/{id}` y `GET /encaje/{comunidad}/{codigo}` en ese orden y comprobar que cada uno responde lo que el diseño fija.
   2. Consultar `GET /encaje/tareas/abc` y comprobar que responde como consulta de tarea y no como consulta de la comunidad `tareas`.
 
-### [ ] TASK-019 Verificación de integración del encaje
+### [x] TASK-019 Verificación de integración del encaje
 
 - **Cubre:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, SUP-001, SUP-002, SUP-009, SUP-012, SUP-015, DEC-001, DEC-002, DEC-003, DEC-004, DEC-005, DEC-006, DEC-007, DEC-008, DEC-009, DEC-010, DEC-012, DEC-013, DEC-014, DEC-015, DEC-016, ALT-001, ALT-002, ALT-003, ALT-004, ALT-005, ALT-006, ALT-008, ALT-009, ALT-010, ALT-011, ALT-012, ALT-013, ALT-014, ALT-015, ALT-016, ALT-017, ALT-018
 - **Componente:** api-service | source/api
@@ -519,7 +519,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Ejecutar la prueba de integración y revisar el informe: todos los escenarios salen con el resultado esperado.
   2. Revisar el directorio `data/` tras la prueba: aparece el fichero SQLite propio del encaje y el de persistencia conserva su esquema.
 
-### [ ] TASK-020 Contrato: openapi - endpoints de encaje
+### [x] TASK-020 Contrato: openapi - endpoints de encaje
 
 - **Cubre:** REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, NFR-001, NFR-006, SUP-011, DEC-003, DEC-006, DEC-011, DEC-012, DEC-013, ALT-001, ALT-015, ALT-018
 - **Componente:** encaje-api | source/api/encaje/routes.py
@@ -545,7 +545,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Revisar el contrato y comprobar que aparecen las cinco interfaces de la fila de contratos afectados.
   2. Comparar el contrato con las respuestas JSON reales obtenidas en TASK-019 y confirmar que no hay campos divergentes.
 
-### [ ] TASK-021 Contrato: configuración - fichero de configuración del encaje
+### [x] TASK-021 Contrato: configuración - fichero de configuración del encaje
 
 - **Cubre:** REQ-004, REQ-007, REQ-012, NFR-002, NFR-003, SUP-009, SUP-014, DEC-001, DEC-005
 - **Componente:** config-encaje | config/encaje.yaml
@@ -565,7 +565,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Revisar que la fila de contrato (configuración del encaje) queda descrita con el mismo formato que usa el fichero real.
   2. Modificar el fichero siguiendo solo el formato documentado y comprobar que la aplicación arranca con la nueva configuración.
 
-### [ ] TASK-022 Ajuste del test de contrato de Ollama
+### [x] TASK-022 Ajuste del test de contrato de Ollama
 
 - **Cubre:** REQ-001, REQ-004, SUP-013, DEC-006
 - **Componente:** api-encaje | source/api/encaje
@@ -583,7 +583,7 @@ Los componentes del encaje son detalle de implementación interno del módulo `A
   1. Ejecutar el test de contrato: pasa.
   2. Introducir temporalmente la cadena `ollama` en un fichero de `source/api` fuera de `source/api/encaje/` y comprobar que el test falla; después revertir el cambio.
 
-### [ ] TASK-023 Verificación transversal de aislamiento, privacidad, integridad y rendimiento
+### [x] TASK-023 Verificación transversal de aislamiento, privacidad, integridad y rendimiento
 
 - **Cubre:** REQ-001, REQ-002, REQ-005, REQ-008, REQ-013, REQ-014, REQ-015, NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, SUP-001, SUP-002, SUP-013, SUP-015, DEC-001, DEC-002, DEC-003, DEC-009, DEC-010, DEC-016, ALT-007, ALT-011, ALT-013, ALT-014, ALT-018
 - **Componente:** api-service | source/api

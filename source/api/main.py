@@ -105,11 +105,61 @@ from source.api.perfil.migrations import (
 from source.api.perfil.repository import RepositorioPerfil
 from source.api.perfil.routes import router as perfil_router
 
+# Encaje (TASK-017)
+from source.api.encaje.config import (
+    cargar_configuracion as cargar_configuracion_encaje,
+    ErrorConfiguracion as ErrorConfiguracionEncaje,
+    RUTA_BD_OFERTAS,
+)
+from source.api.encaje.connection import (
+    ErrorAlmacenamiento as ErrorAlmacenamientoEncaje,
+)
+from source.api.encaje.embedding_service import ServicioEmbeddings
+from source.api.encaje.embeddings_task import TareaEmbeddings
+from source.api.encaje.migrations import (
+    migrar_cache as migrar_cache_encaje,
+    ErrorMigracion as ErrorMigracionEncaje,
+)
+from source.api.encaje.ollama_client import ClienteOllama
+from source.api.encaje.perfil_client import ClientePerfil
+from source.api.encaje.read_adapter import AdaptadorLecturaOfertas
+from source.api.encaje.recalc_task import TareaRecalcEncajes
+from source.api.encaje.repository import RepositorioEncaje
+from source.api.encaje.routes import (
+    EncajeNoDisponible,
+    respuesta_no_disponible,
+    router as encaje_router,
+)
+from source.api.encaje.scoring_service import ServicioPuntuacion
+from source.api.encaje.write_adapter import AdaptadorEscrituraEmbedding
+
 logger = logging.getLogger(__name__)
+
+#: URL base de la propia API para consultar ``GET /perfil/activo`` (TASK-013).
+URL_BASE_API = "http://localhost:8000"
 
 
 # Estado global de la aplicación (compartido entre endpoints)
 app_state: dict = {}
+
+
+def _marcar_encaje_no_disponible() -> None:
+    """Deja el encaje marcado como no disponible y limpia sus referencias.
+
+    Se usa cuando la configuración, la apertura o la migración de la caché del
+    encaje fallan: solo sus endpoints responden ``503`` y la aplicación sigue
+    arrancando (DEC-008, ALT-012).
+    """
+    app_state["config_encaje"] = None
+    app_state["repositorio_encaje"] = None
+    app_state["adaptador_lectura_encaje"] = None
+    app_state["servicio_embeddings"] = None
+    app_state["servicio_puntuacion"] = None
+    app_state["cliente_ollama"] = None
+    app_state["cliente_perfil"] = None
+    app_state["tarea_embeddings"] = None
+    app_state["tarea_recalc"] = None
+    app_state["encaje_disponible"] = False
 
 
 @asynccontextmanager
@@ -548,9 +598,155 @@ async def lifespan(app: FastAPI):
         app_state["repositorio_perfil"] = None
         app_state["perfil_disponible"] = False
 
+    # Parte 7: Encaje (TASK-017) — independiente del resto. Carga su
+    # configuración, abre y migra su caché propia, reconcilia las tareas
+    # huérfanas, instancia la cadena de servicios y arranca sus dos tareas de
+    # fondo. Si algo falla, solo el encaje queda no disponible y la app sigue
+    # arrancando con el resto de features (DEC-008, ALT-012).
+    try:
+        # 10.1 Cargar configuración del encaje
+        config_encaje = cargar_configuracion_encaje()
+        logger.info(
+            "Configuración del encaje cargada: ruta_cache=%s, cadencia=%ds",
+            config_encaje.cache.ruta_bd,
+            config_encaje.sondeo.cadencia_segundos,
+        )
+
+        # 10.2 Abrir la caché propia y aplicar su migrador
+        version_encaje = migrar_cache_encaje(
+            config_encaje.cache.ruta_bd,
+            config_encaje.cache.busy_timeout_ms,
+        )
+        logger.info(
+            "Migraciones de la caché del encaje aplicadas: versión %d",
+            version_encaje,
+        )
+
+        # 10.3 Repositorio de la caché y reconciliación de tareas huérfanas
+        repositorio_encaje = RepositorioEncaje(
+            config_encaje.cache.ruta_bd,
+            config_encaje.cache.busy_timeout_ms,
+        )
+        tareas_reconciliadas = repositorio_encaje.reconciliar_tareas_huerfanas()
+        logger.info(
+            "Tareas huérfanas del encaje reconciliadas: %d",
+            tareas_reconciliadas,
+        )
+
+        # 10.4 Ruta del fichero de ofertas de api-persistencia. La feature no
+        # lo abre aquí: cada adaptador abre y cierra su conexión por operación
+        # (DEC-009). Sin persistencia disponible se usa la ruta por defecto.
+        config_persistencia_actual = app_state.get("config_persistencia")
+        ruta_ofertas_encaje = getattr(
+            config_persistencia_actual, "ruta_bd", RUTA_BD_OFERTAS
+        )
+
+        # 10.5 Adaptadores, clientes y servicios del encaje
+        adaptador_lectura_encaje = AdaptadorLecturaOfertas(ruta_ofertas_encaje)
+        adaptador_escritura_encaje = AdaptadorEscrituraEmbedding(
+            ruta_ofertas_encaje,
+            config_encaje.cache.busy_timeout_ms,
+        )
+        cliente_ollama = ClienteOllama(config_encaje)
+        cliente_perfil = ClientePerfil(URL_BASE_API)
+        servicio_embeddings = ServicioEmbeddings(
+            config_encaje,
+            cliente_ollama,
+            adaptador_escritura_encaje,
+            repositorio_encaje,
+        )
+        servicio_puntuacion = ServicioPuntuacion(
+            config_encaje,
+            cliente_ollama,
+            repositorio_encaje,
+        )
+
+        # 10.6 Arrancar las dos tareas de fondo (DEC-004)
+        tarea_embeddings = TareaEmbeddings(
+            config_encaje,
+            adaptador_lectura_encaje,
+            servicio_embeddings,
+            repositorio_encaje,
+        )
+        tarea_recalc = TareaRecalcEncajes(
+            config_encaje,
+            adaptador_lectura_encaje,
+            cliente_perfil,
+            servicio_puntuacion,
+            repositorio_encaje,
+        )
+        await tarea_embeddings.iniciar()
+        await tarea_recalc.iniciar()
+        logger.info("Tareas del encaje arrancadas (embeddings y recálculo)")
+
+        # 10.7 Guardar referencias en app_state
+        app_state["config_encaje"] = config_encaje
+        app_state["repositorio_encaje"] = repositorio_encaje
+        app_state["adaptador_lectura_encaje"] = adaptador_lectura_encaje
+        app_state["servicio_embeddings"] = servicio_embeddings
+        app_state["servicio_puntuacion"] = servicio_puntuacion
+        app_state["cliente_ollama"] = cliente_ollama
+        app_state["cliente_perfil"] = cliente_perfil
+        app_state["tarea_embeddings"] = tarea_embeddings
+        app_state["tarea_recalc"] = tarea_recalc
+        app_state["encaje_disponible"] = True
+
+        logger.info("Encaje inicializado correctamente")
+
+    except (
+        ErrorConfiguracionEncaje,
+        ErrorAlmacenamientoEncaje,
+        ErrorMigracionEncaje,
+    ) as exc:
+        logger.error(
+            "Error en la configuración, la apertura o la migración del encaje: "
+            "%s. La app continúa sin el encaje (DEC-008, ALT-012).",
+            exc,
+        )
+        _marcar_encaje_no_disponible()
+    except Exception as exc:
+        logger.error(
+            "Error inesperado al inicializar el encaje: %s. "
+            "La app continúa sin el encaje.",
+            exc,
+        )
+        _marcar_encaje_no_disponible()
+
     yield
     
     # === SHUTDOWN ===
+    # 0. Detener las dos tareas del encaje ANTES de cerrar las conexiones
+    #    SQLite de persistencia, del histórico y de la caché propia, y antes de
+    #    cancelar el resto de tareas y el scheduler (DEC-008, ALT-010).
+    tarea_recalc = app_state.get("tarea_recalc")
+    if tarea_recalc is not None:
+        try:
+            await tarea_recalc.detener()
+        except Exception as e:
+            logger.error(f"Error al detener tarea de recálculo de encajes: {e}")
+
+    tarea_embeddings = app_state.get("tarea_embeddings")
+    if tarea_embeddings is not None:
+        try:
+            await tarea_embeddings.detener()
+        except Exception as e:
+            logger.error(f"Error al detener tarea de embeddings del encaje: {e}")
+
+    # 0b. Cerrar los clientes HTTP del encaje tras parar sus tareas.
+    cliente_ollama = app_state.get("cliente_ollama")
+    if cliente_ollama is not None:
+        try:
+            cliente_ollama.cerrar()
+        except Exception as e:
+            logger.error(f"Error al cerrar el cliente de Ollama: {e}")
+
+    cliente_perfil = app_state.get("cliente_perfil")
+    if cliente_perfil is not None:
+        try:
+            cliente_perfil.cerrar()
+        except Exception as e:
+            logger.error(f"Error al cerrar el cliente del perfil: {e}")
+
     # 1. Detener la tarea de integridad PRIMERO: se detiene antes que las demás
     #    tareas, las conexiones SQLite y el scheduler del buscador (DEC-006).
     tarea_integridad = app_state.get("tarea_integridad")
@@ -644,6 +840,17 @@ app.include_router(listado_router)
 # Registrar rutas del perfil (TASK-009): el router se registra siempre, también
 # cuando el perfil no está disponible; sus endpoints responden 503 (DEC-008).
 app.include_router(perfil_router)
+
+# Registrar rutas del encaje (TASK-017): el router se registra siempre, también
+# cuando el encaje no está disponible; su dependencia de router responde 503
+# con el modelo de error común (DEC-008, ALT-012).
+app.include_router(encaje_router)
+
+
+@app.exception_handler(EncajeNoDisponible)
+async def _encaje_no_disponible(_request, _exc) -> object:
+    """Convierte ``EncajeNoDisponible`` en un ``503`` del modelo común."""
+    return respuesta_no_disponible()
 
 
 @app.get("/health")

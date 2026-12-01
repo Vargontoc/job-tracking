@@ -1,0 +1,113 @@
+# Contrato de configuración: encaje de ofertas contra el perfil activo.
+#
+# Formato:
+# - La raíz debe ser un mapa YAML. Un YAML malformado, vacío o cuya raíz no
+#   sea un mapa se rechaza con un error controlado.
+# - Si el fichero no existe, la carga devuelve los valores por defecto.
+# - Los submapas `ollama`, `embeddings`, `cache`, `sondeo`, `recalc` y
+#   `prompt` son opcionales: un submapa ausente equivale a uno vacío y sus
+#   campos toman los valores por defecto.
+# - Un submapa presente que no sea un mapa se rechaza con un error controlado
+#   que identifica el submapa.
+# - Un campo con un tipo incorrecto se rechaza con un error controlado que
+#   identifica el campo. Los campos enteros no admiten booleanos.
+#   `reintentos`, `cache.busy_timeout_ms` y `recalc.dias_reciente` admiten
+#   cero; `concurrencia`, `lote`, `cadencia_segundos`, los dos timeouts y los
+#   tres límites del prompt exigen al menos 1.
+# - Las cadenas de texto se recortan y no pueden quedar vacías.
+# - `cache.ruta_bd` es relativa a la raíz del proyecto y debe ser distinta del
+#   fichero SQLite de las ofertas (`data/job_emcan.db`): la caché del encaje
+#   vive en su propio fichero (DEC-001).
+#
+# Campos:
+#   ollama.url_base: URL base del servicio local de inferencia.
+#     Por defecto: "http://localhost:11434".
+#   ollama.modelo_encaje: modelo que puntúa el encaje.
+#     Por defecto: "llama3.1:8b".
+#   ollama.modelo_embeddings: modelo que genera los vectores.
+#     Por defecto: "nomic-embed-text".
+#   ollama.timeout_conexion_segundos: espera máxima al abrir la conexión.
+#     Entero >= 1. Por defecto: 30.
+#   ollama.timeout_inferencia_segundos: espera máxima de la inferencia.
+#     Entero >= 1. Por defecto: 120.
+#   ollama.reintentos: reintentos ante fallos transitorios. Entero >= 0.
+#     Por defecto: 2.
+#   ollama.concurrencia: llamadas simultáneas permitidas al modelo.
+#     Entero >= 1. Por defecto: 1.
+#   embeddings.lote: ofertas por petición de embeddings. Entero >= 1.
+#     Por defecto: 8.
+#   cache.ruta_bd: fichero SQLite propio de la caché del encaje.
+#     Por defecto: "data/job_emcan_encaje.db".
+#   cache.busy_timeout_ms: espera de escritura de cada conexión, en ms.
+#     Entero >= 0. Por defecto: 5000.
+#   sondeo.cadencia_segundos: intervalo entre sondeos de embeddings y de
+#     perfil. Entero >= 1. Por defecto: 60.
+#   recalc.dias_reciente: días que una oferta cerrada se considera reciente.
+#     Entero >= 0. Por defecto: 7.
+#   prompt.max_caracteres_texto: longitud máxima del texto de oferta incluido
+#     en el prompt. Entero >= 1. Por defecto: 2000.
+#   prompt.max_lineas_motivo: líneas máximas del motivo. Entero >= 1.
+#     Por defecto: 2.
+#   prompt.max_caracteres_linea_motivo: caracteres máximos por línea del
+#     motivo. Entero >= 1. Por defecto: 200.
+#
+# Valores por defecto (si el campo o el submapa faltan):
+#   ollama.url_base = "http://localhost:11434",
+#   ollama.modelo_encaje = "llama3.1:8b",
+#   ollama.modelo_embeddings = "nomic-embed-text",
+#   ollama.timeout_conexion_segundos = 30,
+#   ollama.timeout_inferencia_segundos = 120,
+#   ollama.reintentos = 2,
+#   ollama.concurrencia = 1,
+#   embeddings.lote = 8,
+#   cache.ruta_bd = "data/job_emcan_encaje.db",
+#   cache.busy_timeout_ms = 5000,
+#   sondeo.cadencia_segundos = 60,
+#   recalc.dias_reciente = 7,
+#   prompt.max_caracteres_texto = 2000,
+#   prompt.max_lineas_motivo = 2,
+#   prompt.max_caracteres_linea_motivo = 200.
+#
+# Esta configuración NO contiene ningún umbral de encaje. El corte de aviso
+# 7/10 pertenece a la feature de digest (api-digest, PDEC-012): aquí no se
+# configura y no debe añadirse. El encaje devuelve la puntuación cruda de 0 a
+# 10 que decide el consumidor.
+#
+# Esta configuración NO contiene rutas de servidor de base de datos ni
+# credenciales: la caché es un fichero SQLite local propio. `cache.ruta_bd`
+# apunta al SQLite propio del encaje (`data/job_emcan_encaje.db`), distinto del
+# fichero de las ofertas (`data/job_emcan.db`), que es de `api-persistencia`
+# (DEC-001). No hay ningún campo de credenciales, usuario, contraseña, puerto
+# de servidor ni URL de base de datos: el único servicio externo es el motor
+# local de inferencia, al que solo se le indica su URL base
+# (`ollama.url_base`).
+#
+# Consumidores: `source/api/encaje/config.py` carga este fichero y
+# `source/api/main.py` aplica sus valores al arrancar la aplicación.
+
+ollama:
+  url_base: "http://localhost:11434"
+  modelo_encaje: "llama3.1:8b"
+  modelo_embeddings: "nomic-embed-text"
+  timeout_conexion_segundos: 30
+  timeout_inferencia_segundos: 120
+  reintentos: 2
+  concurrencia: 1
+
+embeddings:
+  lote: 8
+
+cache:
+  ruta_bd: "data/job_emcan_encaje.db"
+  busy_timeout_ms: 5000
+
+sondeo:
+  cadencia_segundos: 60
+
+recalc:
+  dias_reciente: 7
+
+prompt:
+  max_caracteres_texto: 2000
+  max_lineas_motivo: 2
+  max_caracteres_linea_motivo: 200

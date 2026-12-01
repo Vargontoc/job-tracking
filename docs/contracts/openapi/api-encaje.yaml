@@ -1,0 +1,1206 @@
+# Origen: specs/api-encaje (REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, NFR-001, NFR-006, SUP-011, DEC-003, DEC-006, DEC-011, DEC-012, DEC-013, ALT-001, ALT-015, ALT-018)
+# Estado del contrato: contrastado con el código
+#
+# Las cinco operaciones se sirven desde `encaje-api`
+# (`source/api/encaje/routes.py`), cuyo router es
+# `APIRouter(prefix="/encaje", tags=["encaje"], dependencies=[Depends(requiere_encaje_disponible)])`.
+# Las rutas, los nombres de los parámetros, los tipos, los campos de los DTO y
+# los códigos de respuesta de este contrato coinciden con el router verificado en
+# TASK-018, con los modelos de `source/api/encaje/models.py` y con las respuestas
+# JSON comprobadas en la prueba de integración de TASK-019.
+#
+# **Orden de registro de las rutas (DEC-013).** Las tres rutas estáticas
+# (`GET /encaje/pendientes`, `POST /encaje/recalcular` y
+# `GET /encaje/tareas/{id}`) se registran **antes** que la ruta genérica
+# `GET|POST /encaje/{comunidad}/{codigo}`. Así, `GET /encaje/tareas/abc` se
+# resuelve contra la ruta de tareas y **nunca** contra la genérica con
+# `comunidad=tareas`. En este documento las operaciones aparecen en ese mismo
+# orden.
+#
+# El router **se registra siempre**, también cuando la feature no está
+# disponible. Una dependencia de router comprueba la marca `encaje_disponible`
+# del `app_state` y, si es falsa, responde `503` con el modelo de error común
+# antes de ejecutar cualquier operación (DEC-008, ALT-012). Por eso **todas** las
+# operaciones de este contrato declaran `503`.
+#
+# El router publica además una sonda de disponibilidad en `GET /encaje`
+# (`{"disponible": true}`) que queda **fuera del esquema OpenAPI**
+# (`include_in_schema=False`): este contrato cubre solo las cinco operaciones
+# de TASK-018.
+openapi: 3.1.0
+info:
+  title: Job Emcan Tracking API - Encaje de ofertas contra el perfil activo
+  version: 1.0.0
+  description: >-
+    API de puntuación del encaje entre una oferta y el perfil de interés
+    versionado. Expone el cálculo del encaje de una oferta, la consulta del
+    encaje cacheado, el recálculo masivo, el estado de las tareas de fondo y el
+    listado de ofertas pendientes (REQ-004, REQ-009, REQ-010, REQ-013,
+    REQ-014).
+
+    La puntuación la produce un modelo local (Ollama) y se **cachea** en un
+    fichero SQLite propio (`data/job_emcan_encaje.db`), distinto del de las
+    ofertas (DEC-001). La caché de un encaje se identifica por la clave de
+    cinco campos `(comunidad, codigo, version_perfil, modelo, version_prompt)`
+    (DEC-003, SUP-010).
+
+    No exige autenticación, como el resto de la API: las cinco operaciones
+    responden `200` sin cabeceras de autenticación y nunca devuelven `401` ni
+    `403`.
+
+    Convenciones de datos:
+    - `comunidad` y `codigo` son los dos campos de la clave natural de la
+      oferta; `codigo` es texto, nunca un número.
+    - `perfil_activo` es la versión del perfil consultada **en el momento de la
+      respuesta**; `version_perfil` es la versión contra la que se puntuó. Solo
+      difieren cuando se consulta el histórico con `?version_perfil=` (DEC-012)
+      o cuando no hay perfil activo (`perfil_activo: 0`).
+    - `puntuacion` es un entero de 0 a 10 o `null`. Es `null` cuando no hay
+      perfil activo o cuando la oferta no es evaluable.
+    - `evaluable` es `false` **solo** cuando la oferta carece de texto
+      evaluable. Con perfil ausente pero texto presente sigue siendo `true`
+      (DEC-011, ALT-001).
+    - `motivo` es texto de **máximo dos líneas** y **nunca es `null`** ni
+      vacío: contiene el motivo del encaje, un texto informativo cuando no hay
+      perfil activo o cuando la oferta no es evaluable, o el texto de respaldo
+      cuando el modelo devolvió un motivo vacío (REQ-006, ALT-006).
+    - `creado_en` es una marca temporal ISO 8601 UTC.
+    - `modelo` y `version_prompt` son la versión del modelo de puntuación y la
+      versión del prompt usados. La versión del prompt vigente es `1`
+      (DEC-007).
+
+    **Histórico tras la purga del texto (ALT-018, DEC-003, NFR-006).** Cuando una
+    oferta ya no tiene `texto_libre` (por la purga de `api-persistencia` o por
+    estar en `sin_ficha`) pero su entrada de caché es **evaluable**, esa entrada
+    se sirve como **histórico**: `GET` y `POST` devuelven `200` con su
+    `puntuacion`, su `motivo`, su `version_perfil`, su `modelo` y su
+    `version_prompt`; `perfil_activo` refleja la versión activa actual y
+    `evaluable` conserva el valor con el que se calculó. **No** se devuelve
+    `404`, **no** se borra la entrada, **no** se sobrescribe con
+    `evaluable: false` y **no** se invoca Ollama. La invalidación por hash del
+    texto solo se aplica mientras la oferta conserve `texto_libre` no vacío.
+
+    **Rendimiento (NFR-001).** Un encaje cacheado se sirve en **menos de
+    200 ms**: `GET /encaje/{comunidad}/{codigo}` no invoca Ollama y lee la caché
+    propia. Solo `POST /encaje/{comunidad}/{codigo}` puede requerir inferencia.
+
+    **Ofertas sin texto.** `GET /encaje/pendientes` **no** incluye las ofertas
+    sin texto (purgadas o en `sin_ficha`): ni como `sin_encaje` ni como
+    `sin_embedding` cuando conservan el embedding generado previamente.
+
+    Convive en el mismo proceso con los endpoints del buscador
+    (`api-buscador.yaml`), de persistencia (`api-persistencia.yaml`), del
+    histórico (`api-historico.yaml`), de la integridad (`api-integridad.yaml`),
+    del listado (`api-listado.yaml`) y del parseo de PDF
+    (`api-pdf-parser.yaml`).
+paths:
+  /encaje/pendientes:
+    get:
+      operationId: listarPendientesEncaje
+      summary: Listar las ofertas pendientes de embedding o de encaje
+      description: >-
+        Devuelve las ofertas con `texto_libre` **no vacío** que aún no tienen
+        embedding del modelo configurado o no tienen encaje calculado para la
+        versión activa del perfil (REQ-014).
+
+        El `estado` de cada pendiente distingue `sin_embedding` (falta el
+        vector), `sin_encaje` (falta la puntuación para la versión activa) y
+        `ambos` (faltan las dos cosas). `tiene_texto` es siempre `true` en las
+        entradas devueltas, porque solo se listan ofertas con texto.
+
+        Las ofertas **sin texto** (purgadas o en `sin_ficha`) **no se listan**:
+        ni como `sin_encaje` ni como `sin_embedding` si conservan el embedding
+        generado previamente (ALT-018).
+
+        Sin perfil activo (`version_activa: 0`) el `perfil_activo` de la
+        respuesta es `0` y **solo** se listan pendientes de embedding: no se
+        inventan pendientes de encaje (ALT-001). Si todas las ofertas
+        aplicables ya están cacheadas, la lista `pendientes` va vacía y la
+        respuesta es `200` sin error.
+
+        El listado es de solo lectura sobre el SQLite de las ofertas
+        (`mode=ro`): no escribe en él ni en la caché propia.
+      tags:
+        - encaje
+      responses:
+        '200':
+          description: >-
+            Versión activa del perfil y lista de ofertas pendientes de
+            embedding, de encaje o de ambos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespuestaPendientes'
+              examples:
+                conPerfil:
+                  summary: Pendientes con perfil activo
+                  value:
+                    perfil_activo: 3
+                    pendientes:
+                      - comunidad: Cantabria
+                        codigo: '062026003633'
+                        estado: sin_embedding
+                        tiene_texto: true
+                      - comunidad: Cantabria
+                        codigo: '062026003634'
+                        estado: sin_encaje
+                        tiene_texto: true
+                      - comunidad: Cantabria
+                        codigo: '062026003635'
+                        estado: ambos
+                        tiene_texto: true
+                sinPerfil:
+                  summary: Sin perfil activo, solo pendientes de embedding
+                  value:
+                    perfil_activo: 0
+                    pendientes:
+                      - comunidad: Cantabria
+                        codigo: '062026003633'
+                        estado: sin_embedding
+                        tiene_texto: true
+                sinPendientes:
+                  summary: Todas las ofertas aplicables ya están cacheadas
+                  value:
+                    perfil_activo: 3
+                    pendientes: []
+        '500':
+          description: >-
+            No se pudo consultar la caché del encaje. La caché propia devolvió
+            un error de almacenamiento; el estado de las ofertas pendientes no
+            se puede determinar.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                errorAlmacenamiento:
+                  summary: Error de almacenamiento de la caché
+                  value:
+                    codigo: ERROR_ALMACENAMIENTO
+                    mensaje: No se pudo consultar la caché del encaje.
+                    detalles: null
+        '503':
+          description: >-
+            El encaje no está disponible: la API arrancó sin la configuración
+            del encaje, sin su caché o sin inicializar sus servicios; el
+            perfil activo no se pudo consultar; o no se pudieron leer las
+            ofertas. El resto de la API, incluido `GET /health`, sigue
+            respondiendo con normalidad (DEC-008, ALT-011, ALT-012).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                servicioNoDisponible:
+                  summary: Encaje no inicializado
+                  value:
+                    codigo: SERVICIO_NO_DISPONIBLE
+                    mensaje: El encaje no está disponible.
+                    detalles: null
+  /encaje/recalcular:
+    post:
+      operationId: recalcularEncajes
+      summary: Encolar un recálculo masivo de encajes
+      description: >-
+        Encola un recálculo de los encajes de la **versión activa** del perfil
+        para las ofertas `vigente` con texto y las `cerrada` recientes
+        (REQ-010).
+
+        El cuerpo es **opcional**: un cuerpo ausente, vacío o no válido equivale
+        a `{"forzar": false}` y el endpoint no responde `422` por el cuerpo.
+        Con `{"forzar": true}` se ignoran las entradas de caché de la versión
+        activa, del modelo y de la versión de prompt actuales, pero **no** se
+        borran las entradas de versiones anteriores del perfil ni de otras
+        versiones de prompt (DEC-003).
+
+        Si hay ya una tarea de recálculo en curso, se responde `202` con el
+        **identificador de esa tarea** y `en_curso: true`, y no se inicia una
+        segunda (ALT-008).
+
+        Sin perfil activo se responde `200` con `id: null`, `perfil_activo: 0`
+        y un `mensaje` que lo indica: **no se encola ninguna** tarea
+        (ALT-001).
+
+        El identificador devuelto se consulta después con
+        `GET /encaje/tareas/{id}`.
+      tags:
+        - encaje
+      requestBody:
+        required: false
+        description: >-
+          Cuerpo opcional con la opción `forzar`. Si se omite, el cuerpo está
+          vacío o no es un objeto JSON, se interpreta como `{"forzar": false}`.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CuerpoRecalcular'
+            examples:
+              sinForzar:
+                summary: Recálculo normal
+                value:
+                  forzar: false
+              forzado:
+                summary: Recálculo forzado de la versión activa
+                value:
+                  forzar: true
+      responses:
+        '200':
+          description: >-
+            No hay perfil activo: no se encola ninguna tarea y se informa de
+            ello (ALT-001).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespuestaRecalcularSinPerfil'
+              examples:
+                sinPerfil:
+                  summary: Sin perfil activo
+                  value:
+                    id: null
+                    perfil_activo: 0
+                    mensaje: No hay perfil activo; no se encola ningún recálculo.
+        '202':
+          description: >-
+            Recálculo encolado. El `id` es el identificador de la tarea nueva o
+            el de la tarea que ya estaba en curso; `en_curso` indica cuál de
+            las dos cosas es (ALT-008).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespuestaRecalcular'
+              examples:
+                tareaNueva:
+                  summary: Tarea de recálculo recién encolada
+                  value:
+                    id: tarea-20261129-abc123
+                    perfil_activo: 3
+                    en_curso: false
+                tareaEnCurso:
+                  summary: Ya había una tarea de recálculo en curso
+                  value:
+                    id: tarea-20261129-abc123
+                    perfil_activo: 3
+                    en_curso: true
+        '503':
+          description: >-
+            El encaje no está disponible: la API arrancó sin la configuración
+            del encaje o sin su caché; no se pudo consultar el perfil activo;
+            o no se pudo encolar el recálculo. El resto de la API sigue
+            respondiendo con normalidad (DEC-008, ALT-012).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                servicioNoDisponible:
+                  summary: Recálculo no encolado
+                  value:
+                    codigo: SERVICIO_NO_DISPONIBLE
+                    mensaje: No se pudo encolar el recálculo del encaje.
+                    detalles: null
+  /encaje/tareas/{id}:
+    get:
+      operationId: consultarTareaEncaje
+      summary: Consultar el estado y el progreso de una tarea de fondo
+      description: >-
+        Devuelve el estado de una tarea de fondo del encaje con su progreso y
+        sus ofertas fallidas (REQ-013).
+
+        El `tipo` es `embeddings` (relleno de embeddings) o `recalc`
+        (recálculo de encajes). El `estado` es uno de `en_curso`,
+        `interrumpida`, `completada`, `cancelada` o `fallida`; una tarea que la
+        aplicación dejó a medias en un reinicio queda `interrumpida` con su
+        `finalizada_en` (DEC-014).
+
+        `ofertas_fallidas` lista las ofertas concretas que no se pudieron
+        procesar, con su `comunidad`, su `codigo` y el código de su error. Es
+        una lista vacía en una tarea sin fallos.
+
+        Un identificador inexistente devuelve `404` con el código
+        `TAREA_NO_ENCONTRADA`; la consulta nunca lanza una excepción por un
+        identificador desconocido.
+
+        La ruta se registra **antes** que la genérica
+        `GET /encaje/{comunidad}/{codigo}`: `GET /encaje/tareas/abc` se resuelve
+        contra esta operación y **nunca** contra la genérica con
+        `comunidad=tareas` (DEC-013).
+      tags:
+        - encaje
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador único de la ejecución.
+          schema:
+            type: string
+          example: tarea-20261129-abc123
+      responses:
+        '200':
+          description: Estado y progreso de la tarea.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoTarea'
+              examples:
+                enCurso:
+                  summary: Tarea de recálculo en curso
+                  value:
+                    id: tarea-20261129-abc123
+                    tipo: recalc
+                    estado: en_curso
+                    total: 100
+                    procesadas: 42
+                    exitos: 40
+                    fallos: 2
+                    ofertas_fallidas:
+                      - comunidad: Cantabria
+                        codigo: '062026003633'
+                        error: RESPUESTA_MODELO_INVALIDA
+                    creado_en: '2026-11-29T10:00:00+00:00'
+                    finalizada_en: null
+                interrumpida:
+                  summary: Tarea interrumpida por un reinicio
+                  value:
+                    id: tarea-20261128-xyz789
+                    tipo: embeddings
+                    estado: interrumpida
+                    total: 50
+                    procesadas: 12
+                    exitos: 12
+                    fallos: 0
+                    ofertas_fallidas: []
+                    creado_en: '2026-11-28T03:00:00+00:00'
+                    finalizada_en: '2026-11-29T03:00:05+00:00'
+        '404':
+          description: No existe ninguna tarea con ese identificador.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                tareaNoEncontrada:
+                  summary: Identificador desconocido
+                  value:
+                    codigo: TAREA_NO_ENCONTRADA
+                    mensaje: La tarea no existe.
+                    detalles: null
+        '500':
+          description: >-
+            No se pudo consultar la tarea en la caché del encaje. La caché
+            propia devolvió un error de almacenamiento.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                errorAlmacenamiento:
+                  summary: Error de almacenamiento de la caché
+                  value:
+                    codigo: ERROR_ALMACENAMIENTO
+                    mensaje: No se pudo consultar la tarea del encaje.
+                    detalles: null
+        '503':
+          description: >-
+            El encaje no está disponible: la API arrancó sin la configuración
+            del encaje o sin inicializar su repositorio de caché. El resto de la
+            API sigue respondiendo con normalidad (DEC-008, ALT-012).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                servicioNoDisponible:
+                  summary: Encaje no inicializado
+                  value:
+                    codigo: SERVICIO_NO_DISPONIBLE
+                    mensaje: El encaje no está disponible.
+                    detalles: null
+  /encaje/{comunidad}/{codigo}:
+    get:
+      operationId: consultarEncaje
+      summary: Consultar el encaje cacheado de una oferta
+      description: >-
+        Devuelve el encaje **cacheado** de la oferta, para la versión activa
+        del perfil o para la versión indicada en `version_perfil` (REQ-005,
+        REQ-009).
+
+        Esta operación **solo lee la caché**: **no** invoca Ollama y **no**
+        calcula nada. Si no hay entrada para la versión solicitada, se responde
+        `404` con el código `ENCAJE_NO_ENCONTRADA` indicando que el encaje debe
+        calcularse primero con `POST /encaje/{comunidad}/{codigo}`.
+
+        El parámetro `version_perfil` es **opcional** y debe ser un entero
+        **mayor o igual que 1**. Si se omite, se consulta la versión activa del
+        perfil; si se indica, se devuelve la entrada de esa versión si existe
+        (DEC-012). Un valor que no sea un entero válido o sea menor que 1 se
+        rechaza con `400` y el código `PARAMETRO_INVALIDO`; `detalles` incluye
+        el valor recibido.
+
+        Con `version_perfil` explícita, `version_perfil` de la respuesta es la
+        versión solicitada y `perfil_activo` sigue reflejando la versión activa
+        **actual**. Una versión inexistente devuelve `404`.
+
+        Sin perfil activo (`version_activa: 0`) y sin `version_perfil`
+        explícita, la respuesta es `200` con `perfil_activo: 0`,
+        `version_perfil: 0`, `puntuacion: null` y un `motivo` informativo; el
+        `evaluable` refleja si la oferta tiene texto (DEC-011, ALT-001).
+
+        **Histórico tras la purga (ALT-018).** Si la oferta ya no tiene
+        `texto_libre` (por la purga de `api-persistencia` o por estar en
+        `sin_ficha`) y su entrada de caché es **evaluable**, la respuesta es
+        `200` con ese histórico: su `puntuacion`, su `motivo`, su
+        `version_perfil`, su `modelo` y su `version_prompt`, con
+        `perfil_activo` igual a la versión activa actual y `evaluable`
+        conservando el valor con el que se calculó. **No** devuelve `404`,
+        **no** borra la entrada, **no** la sobrescribe con `evaluable: false` y
+        **no** invoca Ollama. Una oferta purgada **sin** entrada evaluable
+        devuelve `404`.
+
+        Un encaje cacheado se sirve en **menos de 200 ms** (NFR-001).
+      tags:
+        - encaje
+      parameters:
+        - name: comunidad
+          in: path
+          required: true
+          description: Comunidad de la oferta; parte de su clave natural.
+          schema:
+            type: string
+          example: Cantabria
+        - name: codigo
+          in: path
+          required: true
+          description: >-
+            Código de la oferta; parte de su clave natural. Es texto, nunca un
+            número.
+          schema:
+            type: string
+          example: '062026003633'
+        - name: version_perfil
+          in: query
+          required: false
+          description: >-
+            Versión del perfil contra la que se consulta el encaje. Debe ser un
+            entero **mayor o igual que 1**; si se omite, se usa la versión
+            activa del perfil (DEC-012). Un valor no entero o menor que 1 se
+            rechaza con `400` y el código `PARAMETRO_INVALIDO`.
+          schema:
+            type: string
+            pattern: '^\s*[0-9]+\s*$'
+            minimum: 1
+          example: '2'
+      responses:
+        '200':
+          description: >-
+            El encaje cacheado de la oferta. Puede ser el encaje vigente, el
+            histórico de una versión anterior del perfil o el histórico de una
+            oferta purgada (ALT-018).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Encaje'
+              examples:
+                cacheado:
+                  summary: Encaje cacheado de la versión activa
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 3
+                    version_perfil: 3
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: 7
+                    motivo: >-
+                      Coincide con el sector y la ubicación deseada.
+                      Requiere experiencia adicional no mencionada en el perfil.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+                historicoPerfil:
+                  summary: Encaje de una versión anterior del perfil
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 3
+                    version_perfil: 2
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: 5
+                    motivo: Coincide en ubicación, pero no en el sector.
+                    creado_en: '2026-11-20T08:00:00+00:00'
+                historicoPurga:
+                  summary: Histórico de una oferta purgada, sin texto
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 3
+                    version_perfil: 3
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: 7
+                    motivo: >-
+                      Coincide con el sector y la ubicación deseada.
+                      Requiere experiencia adicional no mencionada en el perfil.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+                sinPerfil:
+                  summary: Sin perfil activo
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 0
+                    version_perfil: 0
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: null
+                    motivo: >-
+                      No hay un perfil activo; no se puede calcular el encaje de
+                      la oferta.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+        '400':
+          description: >-
+            El parámetro `version_perfil` no es un entero válido o es menor que
+            1.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                parametroInvalido:
+                  summary: Parámetro no válido
+                  value:
+                    codigo: PARAMETRO_INVALIDO
+                    mensaje: >-
+                      El parámetro version_perfil debe ser un entero mayor o
+                      igual que 1.
+                    detalles:
+                      version_perfil: '0'
+        '404':
+          description: >-
+            No hay encaje que devolver: la oferta no existe en el SQLite de las
+            ofertas (`OFERTA_NO_ENCONTRADA`), o existe pero no tiene entrada
+            cacheada para la versión solicitada (`ENCAJE_NO_ENCONTRADA`). En el
+            segundo caso el encaje debe calcularse primero con
+            `POST /encaje/{comunidad}/{codigo}`. Una oferta purgada **sin**
+            entrada evaluable también responde `404` (ALT-018).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                ofertaNoEncontrada:
+                  summary: La oferta no existe
+                  value:
+                    codigo: OFERTA_NO_ENCONTRADA
+                    mensaje: La oferta no existe.
+                    detalles: null
+                encajeNoEncontrado:
+                  summary: No hay encaje cacheado para esa versión
+                  value:
+                    codigo: ENCAJE_NO_ENCONTRADA
+                    mensaje: >-
+                      No hay encaje cacheado para la versión solicitada; debe
+                      calcularse primero.
+                    detalles: null
+        '500':
+          description: >-
+            No se pudo consultar la caché del encaje. La caché propia devolvió
+            un error de almacenamiento.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                errorAlmacenamiento:
+                  summary: Error de almacenamiento de la caché
+                  value:
+                    codigo: ERROR_ALMACENAMIENTO
+                    mensaje: No se pudo consultar la caché del encaje.
+                    detalles: null
+        '503':
+          description: >-
+            El encaje no está disponible: la API arrancó sin la configuración
+            del encaje, sin su caché o sin inicializar sus servicios; el perfil
+            activo no se pudo consultar; o no se pudieron leer las ofertas. El
+            resto de la API, incluido `GET /health`, sigue respondiendo con
+            normalidad (DEC-008, ALT-011, ALT-012).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                servicioNoDisponible:
+                  summary: Encaje no inicializado
+                  value:
+                    codigo: SERVICIO_NO_DISPONIBLE
+                    mensaje: El encaje no está disponible.
+                    detalles: null
+    post:
+      operationId: calcularEncaje
+      summary: Calcular el encaje de una oferta
+      description: >-
+        Calcula el encaje de la oferta contra la **versión activa** del perfil
+        y lo devuelve, o devuelve el valor **ya cacheado** sin volver a
+        calcularlo (REQ-004, REQ-009).
+
+        Con una entrada válida en caché para la versión activa, la respuesta es
+        `200` con ese encaje y **no** se invoca Ollama (REQ-005). Si no la hay,
+        se pide la puntuación al modelo local, se valida la respuesta y el
+        resultado se guarda en la caché propia antes de devolverlo.
+
+        Esta operación **no** acepta el parámetro `version_perfil`: siempre
+        calcula o devuelve el encaje de la versión **activa** del perfil.
+
+        **Histórico tras la purga (ALT-018).** Si la oferta ya no tiene
+        `texto_libre` (por la purga de `api-persistencia` o por estar en
+        `sin_ficha`) y su entrada de caché es **evaluable**, la respuesta es
+        `200` con ese histórico: su `puntuacion`, su `motivo`, su
+        `version_perfil`, su `modelo` y su `version_prompt`, con
+        `perfil_activo` igual a la versión activa actual y `evaluable`
+        conservando el valor con el que se calculó. **No** devuelve `404`,
+        **no** borra la entrada, **no** la sobrescribe con `evaluable: false` y
+        **no** invoca Ollama.
+
+        Sin perfil activo, la respuesta es `200` con `perfil_activo: 0`,
+        `version_perfil: 0`, `puntuacion: null`, `evaluable` según la presencia
+        de texto y un `motivo` informativo, **sin** invocar Ollama
+        (DEC-011, ALT-001).
+
+        Con una oferta **no evaluable** (sin texto o en `sin_ficha`) y sin
+        entrada evaluable que servir, la respuesta es `200` con
+        `evaluable: false`, `puntuacion: null` y un `motivo` informativo,
+        **sin** invocar Ollama (ALT-002).
+
+        Si el motor local no responde, falta el modelo o el semáforo está
+        ocupado por una tarea masiva, la respuesta es `503`: con el código
+        `OLLAMA_NO_DISPONIBLE` o con el código `MOTOR_OCUPADO` y
+        `detalles.reintentar_en_segundos`. La respuesta `MOTOR_OCUPADO` **no**
+        incluye ningún `id` de tarea, porque la tarea masiva en curso no
+        garantiza que vuelva a procesar esta oferta concreta (ALT-015).
+
+        Si el modelo devuelve una `puntuacion` inválida dos veces seguidas, la
+        respuesta es `500` con el código `RESPUESTA_MODELO_INVALIDA` y **no**
+        se guarda nada en la caché (ALT-006, NFR-007).
+      tags:
+        - encaje
+      parameters:
+        - name: comunidad
+          in: path
+          required: true
+          description: Comunidad de la oferta; parte de su clave natural.
+          schema:
+            type: string
+          example: Cantabria
+        - name: codigo
+          in: path
+          required: true
+          description: >-
+            Código de la oferta; parte de su clave natural. Es texto, nunca un
+            número.
+          schema:
+            type: string
+          example: '062026003633'
+      responses:
+        '200':
+          description: >-
+            El encaje de la oferta: recién calculado, el ya cacheado, el
+            histórico de una versión anterior del perfil, el histórico de una
+            oferta purgada (ALT-018), o la respuesta informativa de los casos
+            sin perfil activo o sin oferta evaluable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Encaje'
+              examples:
+                calculado:
+                  summary: Encaje recién calculado
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 3
+                    version_perfil: 3
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: 7
+                    motivo: >-
+                      Coincide con el sector y la ubicación deseada.
+                      Requiere experiencia adicional no mencionada en el perfil.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+                historicoPurga:
+                  summary: Histórico de una oferta purgada, sin texto
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 3
+                    version_perfil: 3
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: 7
+                    motivo: >-
+                      Coincide con el sector y la ubicación deseada.
+                      Requiere experiencia adicional no mencionada en el perfil.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+                noEvaluable:
+                  summary: Oferta sin texto evaluable
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 3
+                    version_perfil: 3
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: false
+                    puntuacion: null
+                    motivo: >-
+                      La oferta no tiene texto evaluable; no se puede calcular
+                      su encaje.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+                sinPerfil:
+                  summary: Sin perfil activo
+                  value:
+                    comunidad: Cantabria
+                    codigo: '062026003633'
+                    perfil_activo: 0
+                    version_perfil: 0
+                    modelo: llama3.1:8b
+                    version_prompt: 1
+                    evaluable: true
+                    puntuacion: null
+                    motivo: >-
+                      No hay un perfil activo; no se puede calcular el encaje de
+                      la oferta.
+                    creado_en: '2026-11-29T10:00:00+00:00'
+        '404':
+          description: La oferta no existe en el SQLite de las ofertas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                ofertaNoEncontrada:
+                  summary: La oferta no existe
+                  value:
+                    codigo: OFERTA_NO_ENCONTRADA
+                    mensaje: La oferta no existe.
+                    detalles: null
+        '500':
+          description: >-
+            El modelo no devolvió una `puntuacion` válida tras el reintento
+            (`RESPUESTA_MODELO_INVALIDA`, y **no** se guarda nada en la caché),
+            o la caché del encaje devolvió un error de almacenamiento
+            (`ERROR_ALMACENAMIENTO`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                respuestaInvalida:
+                  summary: Puntuación inválida tras el reintento
+                  value:
+                    codigo: RESPUESTA_MODELO_INVALIDA
+                    mensaje: >-
+                      El modelo no devolvió una puntuación válida tras reintentar.
+                    detalles: null
+                errorAlmacenamiento:
+                  summary: Error de almacenamiento de la caché
+                  value:
+                    codigo: ERROR_ALMACENAMIENTO
+                    mensaje: No se pudo guardar el encaje en la caché.
+                    detalles: null
+        '503':
+          description: >-
+            El motor local no está disponible (`OLLAMA_NO_DISPONIBLE`: no
+            responde, falta el modelo o se agotó el tiempo de espera), el
+            semáforo está ocupado por una tarea masiva (`MOTOR_OCUPADO`, con
+            `detalles.reintentar_en_segundos`), el encaje no está disponible
+            (`SERVICIO_NO_DISPONIBLE`), el perfil activo no se pudo consultar,
+            o no se pudieron leer las ofertas. La operación queda pendiente: el
+            resto de la API, incluido `GET /health`, sigue respondiendo con
+            normalidad (DEC-008, ALT-005, ALT-011, ALT-012, ALT-015).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEncaje'
+              examples:
+                ollamaNoDisponible:
+                  summary: El motor local no responde
+                  value:
+                    codigo: OLLAMA_NO_DISPONIBLE
+                    mensaje: >-
+                      El servicio de inferencia no está disponible o falta el
+                      modelo; la operación queda pendiente.
+                    detalles: null
+                motorOcupado:
+                  summary: El motor local está ocupado por una tarea masiva
+                  value:
+                    codigo: MOTOR_OCUPADO
+                    mensaje: >-
+                      El servicio de inferencia está ocupado por una tarea
+                      masiva; reintenta más tarde.
+                    detalles:
+                      reintentar_en_segundos: 60
+                servicioNoDisponible:
+                  summary: Encaje no inicializado
+                  value:
+                    codigo: SERVICIO_NO_DISPONIBLE
+                    mensaje: El encaje no está disponible.
+                    detalles: null
+components:
+  schemas:
+    Encaje:
+      type: object
+      description: >-
+        Encaje de una oferta contra una versión concreta del perfil, con el
+        modelo y la versión de prompt usados (REQ-004, REQ-005).
+      required:
+        - comunidad
+        - codigo
+        - perfil_activo
+        - version_perfil
+        - modelo
+        - version_prompt
+        - evaluable
+        - puntuacion
+        - motivo
+        - creado_en
+      properties:
+        comunidad:
+          type: string
+          description: >-
+            Comunidad de la oferta; parte de su clave natural `(comunidad,
+            codigo)`.
+          example: Cantabria
+        codigo:
+          type: string
+          description: >-
+            Código de la oferta; parte de su clave natural `(comunidad,
+            codigo)`. Es texto, nunca un número.
+          example: '062026003633'
+        perfil_activo:
+          type: integer
+          description: >-
+            Versión del perfil activa consultada en el momento de la
+            respuesta. Es `0` cuando no hay perfil activo (DEC-011, ALT-001).
+          example: 3
+        version_perfil:
+          type: integer
+          description: >-
+            Versión del perfil contra la que se puntuó. Coincide con
+            `perfil_activo` salvo que se consulte el histórico con
+            `?version_perfil=` (DEC-012) o que no haya perfil activo, en cuyo
+            caso es `0`.
+          example: 3
+        modelo:
+          type: string
+          description: >-
+            Nombre del modelo de puntuación usado. Es uno de los cinco campos
+            de la clave de caché (DEC-003).
+          example: llama3.1:8b
+        version_prompt:
+          type: integer
+          description: >-
+            Versión del prompt usada. Es uno de los cinco campos de la clave de
+            caché; la versión vigente es `1` (DEC-007).
+          example: 1
+        evaluable:
+          type: boolean
+          description: >-
+            Indica si la oferta tiene texto evaluable. Es `false` **solo** si
+            la oferta carece de texto evaluable; con perfil ausente pero texto
+            presente sigue siendo `true` (DEC-011). En un histórico tras la
+            purga conserva el valor con el que se calculó (ALT-018).
+          example: true
+        puntuacion:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 10
+          description: >-
+            Puntuación del encaje: un entero de 0 a 10. Es `null` cuando no
+            hay perfil activo o cuando la oferta no es evaluable (REQ-006,
+            SUP-007).
+          example: 7
+        motivo:
+          type: string
+          minLength: 1
+          description: >-
+            Motivo del encaje: texto de **máximo dos líneas** (y máximo 200
+            caracteres por línea), en español, que no reproduce datos
+            personales ni el texto completo de la oferta. **Nunca** es `null` ni
+            vacío: si el modelo devuelve un motivo vacío se aplica un texto de
+            respaldo, y si no hay perfil activo o la oferta no es evaluable se
+            devuelve un texto informativo (REQ-006, DEC-011, ALT-002,
+            ALT-006).
+          example: >-
+            Coincide con el sector y la ubicación deseada.
+            Requiere experiencia adicional no mencionada en el perfil.
+        creado_en:
+          type: string
+          format: date-time
+          description: >-
+            Marca temporal ISO 8601 UTC del cálculo del encaje.
+          example: '2026-11-29T10:00:00+00:00'
+    EstadoTarea:
+      type: object
+      description: >-
+        Estado y progreso de una tarea de fondo del encaje (REQ-013).
+      required:
+        - id
+        - tipo
+        - estado
+        - total
+        - procesadas
+        - exitos
+        - fallos
+        - ofertas_fallidas
+        - creado_en
+        - finalizada_en
+      properties:
+        id:
+          type: string
+          description: Identificador único de la ejecución.
+          example: tarea-20261129-abc123
+        tipo:
+          type: string
+          description: Tipo de la tarea de fondo.
+          enum:
+            - embeddings
+            - recalc
+          example: recalc
+        estado:
+          type: string
+          description: >-
+            Estado de la tarea. Una tarea que la aplicación dejó a medias en un
+            reinicio queda `interrumpida` con su `finalizada_en` (DEC-014).
+          enum:
+            - en_curso
+            - interrumpida
+            - completada
+            - cancelada
+            - fallida
+          example: en_curso
+        total:
+          type: integer
+          description: Total de ofertas a procesar.
+          example: 100
+        procesadas:
+          type: integer
+          description: Ofertas ya procesadas.
+          example: 42
+        exitos:
+          type: integer
+          description: Ofertas procesadas con éxito.
+          example: 40
+        fallos:
+          type: integer
+          description: Ofertas procesadas con error.
+          example: 2
+        ofertas_fallidas:
+          type: array
+          description: >-
+            Ofertas concretas que no se pudieron procesar en la tarea, con su
+            comunidad, su código y el código de su error. Es una lista vacía en
+            una tarea sin fallos.
+          items:
+            $ref: '#/components/schemas/FalloOferta'
+        creado_en:
+          type: string
+          format: date-time
+          description: Marca temporal ISO 8601 UTC de creación de la tarea.
+          example: '2026-11-29T10:00:00+00:00'
+        finalizada_en:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Marca temporal ISO 8601 UTC de finalización de la tarea. Es `null`
+            mientras la tarea sigue en curso.
+          example: null
+    FalloOferta:
+      type: object
+      description: Oferta que no se pudo procesar en una tarea de fondo.
+      required:
+        - comunidad
+        - codigo
+        - error
+      properties:
+        comunidad:
+          type: string
+          description: Comunidad de la oferta.
+          example: Cantabria
+        codigo:
+          type: string
+          description: Código de la oferta.
+          example: '062026003633'
+        error:
+          type: string
+          description: Código del error que impidió procesar la oferta.
+          example: RESPUESTA_MODELO_INVALIDA
+    Pendiente:
+      type: object
+      description: >-
+        Oferta pendiente de generar su embedding, de calcular su encaje o de
+        ambas cosas (REQ-014).
+      required:
+        - comunidad
+        - codigo
+        - estado
+        - tiene_texto
+      properties:
+        comunidad:
+          type: string
+          description: Comunidad de la oferta.
+          example: Cantabria
+        codigo:
+          type: string
+          description: Código de la oferta.
+          example: '062026003633'
+        estado:
+          type: string
+          description: >-
+            Qué le falta a la oferta: su embedding, su encaje para la versión
+            activa del perfil o las dos cosas.
+          enum:
+            - sin_embedding
+            - sin_encaje
+            - ambos
+          example: sin_embedding
+        tiene_texto:
+          type: boolean
+          description: >-
+            Indica si la oferta conserva texto evaluable. Es siempre `true` en
+            las entradas devueltas: las ofertas sin texto no se listan
+            (ALT-018).
+          example: true
+    RespuestaPendientes:
+      type: object
+      description: >-
+        Respuesta de `GET /encaje/pendientes`: la versión activa del perfil y
+        las ofertas pendientes (REQ-014).
+      required:
+        - perfil_activo
+        - pendientes
+      properties:
+        perfil_activo:
+          type: integer
+          description: >-
+            Versión activa del perfil. Es `0` si no hay perfil activo, en cuyo
+            caso solo se listan pendientes de embedding (ALT-001).
+          example: 3
+        pendientes:
+          type: array
+          description: >-
+            Ofertas con texto pendientes de embedding o de encaje. Es una
+            lista vacía cuando todas las ofertas aplicables ya están
+            cacheadas.
+          items:
+            $ref: '#/components/schemas/Pendiente'
+    CuerpoRecalcular:
+      type: object
+      description: >-
+        Cuerpo opcional de `POST /encaje/recalcular` (REQ-010). Un cuerpo
+        ausente, vacío o no válido equivale a este objeto con `forzar: false`.
+      properties:
+        forzar:
+          type: boolean
+          default: false
+          description: >-
+            Si es `true`, se ignoran las entradas de caché de la versión activa
+            del perfil, del modelo y de la versión de prompt actuales y se
+            vuelve a puntuar. **No** borra las entradas de versiones anteriores
+            del perfil ni de otras versiones de prompt (DEC-003).
+          example: true
+    RespuestaRecalcular:
+      type: object
+      description: >-
+        Recálculo encolado: el identificador de la tarea, la versión del perfil
+        para la que se encoló y si ya había una tarea en curso (REQ-010,
+        ALT-008).
+      required:
+        - id
+        - perfil_activo
+        - en_curso
+      properties:
+        id:
+          type: string
+          description: >-
+            Identificador de la tarea de recálculo: la nueva o la que ya estaba
+            en curso. Se consulta con `GET /encaje/tareas/{id}`.
+          example: tarea-20261129-abc123
+        perfil_activo:
+          type: integer
+          description: Versión del perfil para la que se encoló el recálculo.
+          example: 3
+        en_curso:
+          type: boolean
+          description: >-
+            `true` si el identificador corresponde a una tarea que ya estaba en
+            curso y no se ha iniciado ninguna nueva (ALT-008).
+          example: false
+    RespuestaRecalcularSinPerfil:
+      type: object
+      description: >-
+        Respuesta de `POST /encaje/recalcular` cuando no hay perfil activo: no
+        se encola ninguna tarea (ALT-001).
+      required:
+        - id
+        - perfil_activo
+        - mensaje
+      properties:
+        id:
+          type: string
+          nullable: true
+          description: Identificador de la tarea; es `null` porque no se encoló ninguna.
+          example: null
+        perfil_activo:
+          type: integer
+          description: >-
+            Versión del perfil activa. Es `0` porque no hay perfil activo.
+          example: 0
+        mensaje:
+          type: string
+          description: Explicación de que no se encoló ningún recálculo.
+          example: No hay perfil activo; no se encola ningún recálculo.
+    ErrorEncaje:
+      type: object
+      description: >-
+        Modelo de error común de los endpoints del encaje. Los tres campos
+        están siempre presentes; `detalles` es `null` cuando el error no
+        aporta información adicional.
+      required:
+        - codigo
+        - mensaje
+        - detalles
+      properties:
+        codigo:
+          type: string
+          description: >-
+            Identificador corto del error, estable para el cliente.
+          enum:
+            - SERVICIO_NO_DISPONIBLE
+            - OLLAMA_NO_DISPONIBLE
+            - MOTOR_OCUPADO
+            - RESPUESTA_MODELO_INVALIDA
+            - PARAMETRO_INVALIDO
+            - OFERTA_NO_ENCONTRADA
+            - ENCAJE_NO_ENCONTRADO
+            - TAREA_NO_ENCONTRADA
+            - ERROR_ALMACENAMIENTO
+          example: SERVICIO_NO_DISPONIBLE
+        mensaje:
+          type: string
+          description: Descripción legible del error.
+          example: El encaje no está disponible.
+        detalles:
+          description: >-
+            Información adicional del error, o `null`. En la respuesta
+            `MOTOR_OCUPADO` contiene `reintentar_en_segundos`, con los
+            segundos que conviene esperar antes de reintentar (ALT-015); en la
+            respuesta `PARAMETRO_INVALIDO` contiene el valor recibido de
+            `version_perfil`.
+          nullable: true
+          example:
+            reintentar_en_segundos: 60
